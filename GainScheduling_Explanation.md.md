@@ -75,3 +75,5 @@ Suppose:
 
 - For errors between -100 and 100, the gain is 1.0 (precise, stable).
 - For errors beyond ±100, the gain ramps up to 3.0 (fast correction).
+
+help: [gain_schedualing_youtube-link](https://www.youtube.com/watch?v=YiUjAV1bhKs)
