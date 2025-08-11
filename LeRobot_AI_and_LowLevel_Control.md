@@ -109,3 +109,120 @@ graph LR
 **In summary:**
 
 > For real robots, always use a low-level trajectory controller between LeRobot (or any AI model) and the hardware. This ensures safety, smoothness, and reliable operation. 
+
+---
+
+## 10. Where EIShaper and Dual-Gain PID Fit
+
+```mermaid
+flowchart TD
+    A["LeRobot act (AI Model Output)"] --> B["Trajectory Generator (Trapezoidal)"]
+    B --> C["EIShaper (Input Shaping)"]
+    C --> D["PID with Dual-Gain Kp (Gain Scheduling)"]
+    D --> E["Actuators"]
+```
+
+- EIShaper reduces excitation of structural resonances by shaping the position command.
+- Dual-Gain PID increases responsiveness for large errors and precision near the target.
+
+See also: [`EIShaper_Explanation.md`](./EIShaper_Explanation.md), [`GainScheduling_Explanation.md`](./GainScheduling_Explanation.md)
+
+---
+
+## 11. Control Loop Integration (Pseudocode)
+
+The following pseudocode matches existing headers `EIShaper.h` and `trapTraj.hpp` and shows the recommended signal path.
+
+```cpp
+// Per joint: trapezoidal trajectory instance and configuration
+TrapezoidalTrajectory traj[NUM_JOINTS];
+for (int j = 0; j < NUM_JOINTS; ++j) {
+    traj[j].config_.vel_limit = cfg.vel_limit[j];     // step/s (or your encoder unit/sec)
+    traj[j].config_.accel_limit = cfg.accel_limit[j]; // step/s^2
+    traj[j].config_.decel_limit = cfg.decel_limit[j]; // step/s^2
+    traj[j].config_.current_meas_period = cfg.ctrl_dt; // s
+}
+
+// Initialize EIShaper with current positions (uint16_t encoder units)
+uint16_t pos_cmd_u16[NUM_JOINTS];
+read_current_position_u16(pos_cmd_u16);
+if (cfg.EIShaper_enabled) {
+    EIShaperInit(pos_cmd_u16);
+}
+
+// Main control loop (period = cfg.ctrl_dt)
+while (running) {
+    // 1) Sense
+    uint16_t cur_pos_u16[NUM_JOINTS];
+    read_current_position_u16(cur_pos_u16);
+
+    // 2) High-level goal from LeRobot (position target per joint)
+    float goal_pos[NUM_JOINTS];
+    lerobot_get_goal_position(goal_pos); // radians or degrees or normalized; convert below
+
+    // 3) Plan/update local trajectory for each joint
+    for (int j = 0; j < NUM_JOINTS; ++j) {
+        float Xi = convert_u16_to_units(cur_pos_u16[j]);
+        float Xf = goal_pos[j];
+        float Vi = traj[j].vel_setpoint_;
+        if (traj[j].trajectory_done_ || goal_changed(j, Xf)) {
+            traj[j].planTrapezoidal(Xf, Xi, Vi);
+        }
+        // Advance trajectory by dt and get setpoints
+        TrapezoidalTrajectory::Step_t sp = traj[j].eval(cfg.ctrl_time);
+        float pos_sp_units = sp.Y; // desired position in model units
+        pos_cmd_u16[j] = convert_units_to_u16(pos_sp_units);
+    }
+
+    // 4) Optional input shaping (EIShaper) on the position command
+    if (cfg.EIShaper_enabled) {
+        EIShaperApply(pos_cmd_u16);
+    }
+
+    // 5) Low-level control with Dual-Gain P behavior
+    for (int j = 0; j < NUM_JOINTS; ++j) {
+        int32_t err = (int32_t)pos_cmd_u16[j] - (int32_t)cur_pos_u16[j];
+        // piecewise gain scheduling between kp and kp2
+        float p_out = cfg.kp[j] * err
+            + (cfg.kp2[j] - cfg.kp[j]) * (err >  cfg.kp2_err_point[j] ? (err -  cfg.kp2_err_point[j]) : 0)
+            + (cfg.kp2[j] - cfg.kp[j]) * (err < -cfg.kp2_err_point[j] ? (err +  cfg.kp2_err_point[j]) : 0);
+        motor_set_command(j, saturate(p_out, cfg.output_limits[j]));
+    }
+
+    // 6) Housekeeping
+    cfg.ctrl_time += cfg.ctrl_dt;
+}
+```
+
+Notes:
+- `EIShaperInit`/`EIShaperApply` operate on `uint16_t pos[]` arrays, consistent with `EIShaper.h`.
+- The trajectory generator runs in encoder-converted units; clamp velocity/acceleration to your hardware.
+- Dual-Gain logic mirrors the firmware formulation in [`GainScheduling_Explanation.md`](./GainScheduling_Explanation.md).
+
+---
+
+## 12. Tuning Order (Practical)
+
+1. Trajectory limits: set `vel_limit`, `accel_limit`, `decel_limit` to conservative, physically safe values.
+2. Basic P gain (`kp`) for precise steady-state behavior with EIShaper off.
+3. Enable EIShaper and tune: `EIShaper_freq`, `EIShaper_V`, `EIShaper_ctrl_freq` (re-run `EIShaperInit` after changes).
+4. Add Dual-Gain: raise `kp2` and set `kp2_err_point` for faster response on large errors without overshoot.
+5. Expand to full PID if needed, but keep gains modest because input shaping already reduces oscillation.
+
+---
+
+## 13. Safety and Edge Cases
+
+- Clamp AI goals to joint soft limits before planning trajectories.
+- Rate-limit goal updates from LeRobot to avoid constant replanning thrash.
+- Replan trajectory on significant goal changes; otherwise continue evaluating the current plan.
+- Reinitialize EIShaper after any change in control frequency or shaper parameters.
+- Fallback to hold position (disable motion) if sensors are invalid or communication drops.
+
+---
+
+## 14. Quick Links to APIs in This Repo
+
+- EIShaper interface: `EIShaperInit`, `EIShaperApply` (see `include/EIShaper.h`).
+- Trapezoidal trajectory: `TrapezoidalTrajectory::planTrapezoidal`, `eval`, and `Config_t` (see `include/trapTraj.hpp`).
+- Dual-Gain explanation and formula: see `src/GainScheduling_Explanation.md`. 
