@@ -9,6 +9,13 @@ A **trapezoidal trajectory** is a motion profile used to move a joint smoothly f
 
 This ensures smooth, controlled motion that respects velocity and acceleration limits.
 
+<img width="609" height="461" alt="image" src="https://github.com/user-attachments/assets/4ac8e64e-0260-48af-a2df-2eaf6774ca66" />
+<img width="653" height="350" alt="image" src="https://github.com/user-attachments/assets/6c6ef226-8ae7-4d75-9373-590d61ca25b9" />
+<img width="638" height="666" alt="image" src="https://github.com/user-attachments/assets/72961b2e-2c1f-4e26-9c2f-cf213dc28285" />  
+
+
+(출처:https://jhpark0518.tistory.com/14)  
+
 ---
 
 ## 2. Why Use Trapezoidal Trajectory?
@@ -141,6 +148,8 @@ bool TrapezoidalTrajectory::planTrapezoidal(float Xf, float Xi, float Vi) {
 ```
 - **Computes**: durations for acceleration, cruise, and deceleration.
 - **Handles**: both long (trapezoidal) and short (triangle) moves.
+
+#### if (s*dX < s*dXmin)`: 이 조건문이 핵심입니다. **'이동해야 할 전체 거리(dX)'가 '순항 속도에 도달하고 멈추는 데 필요한 최소 거리(dXmin)'보다 짧다면', 순항 속도까지 도달할 수 없으므로** 궤적은 사다리꼴이 아닌 **삼각형 모양**이 됩니다. 이때 `Vr_`를 다시 계산하여 최대 속도에 도달하지 않고 바로 감속하는 궤적을 만듭니다.
 
 ### **update**
 ```cpp
