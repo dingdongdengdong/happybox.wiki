@@ -1,4 +1,4 @@
-# Trapezoidal Trajectory Planning in AstraArmController Firmware
+# Trapezoidal Trajectory Planning
 
 ## 1. What is Trapezoidal Trajectory?
 
@@ -198,4 +198,4 @@ The planner will:
 
 ## 9. Summary
 
-Trapezoidal trajectory planning is essential for smooth, safe, and precise robotic arm motion. It is fully supported in the AstraArmController firmware for each joint, ensuring optimal performance in your single-motor-per-joint setup. 
+Trapezoidal trajectory planning is essential for smooth, safe, and precise robotic arm motion. It is fully supported for each joint, ensuring optimal performance in your single-motor-per-joint setup. 
